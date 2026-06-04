@@ -1,0 +1,215 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage{graphicx}
+\usepackage{geometry}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage{natbib}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{microtype}
+\usepackage{times}
+
+\geometry{margin=1in}
+\hypersetup{colorlinks=true, linkcolor=black, citecolor=black, urlcolor=black}
+
+\title{\textbf{Epistemic Source Attribution for\\Hallucination-Calibrated Neuro-Symbolic Text Reasoning}}
+
+\author{
+  Anonymous Authors\\
+  \texttt{anonymous@institution.edu}
+}
+
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Neuro-symbolic reasoning pipelines that use large language models (LLMs) to supply implicit bridging knowledge during Prolog proof search treat all LLM-generated predicates as equally trustworthy, enabling hallucinations to silently invalidate multi-hop conclusions. We propose \textbf{Epistemic Source Attribution (ESA)}, a framework that assigns every LLM-supplied predicate in a proof chain one of three mutually exclusive tiers: S1 (document-inferable, verified by an independent DeBERTa-v3 NLI model against retrieved passages), S2 (ontology-anchored, confirmed via Wikidata SPARQL or ConceptNet), or S3 (LLM-parametric, derived from model weights alone). From these per-step labels, ESA computes a source-weighted proof confidence score as the geometric mean of per-step reliability weights ($w(\text{S1})=1.0$, $w(\text{S2})=0.85$, $w(\text{S3})=0.40$), yielding a reference-free hallucination predictor without consulting ground truth. We hypothesize that (i) source labels are computable a priori from the proof trace, (ii) hallucination probability is monotonically ordered S1 $<$ S2 $<$ S3, and (iii) source-weighted proof confidence correlates with answer correctness at Spearman $r \geq 0.50$ on open-world benchmarks (FOLIO, EntailmentBank), surpassing semantic entropy as an uncertainty baseline. Our pipeline extends SymBa's architecture with the independently-verified attribution layer, avoiding the circular self-attribution failure mode of LLM-only confidence estimation. We detail the five-stage implementation, evaluation protocol across four benchmarks, and success criteria grounded in statistical significance tests.
+\end{abstract}
+
+\section{Introduction}
+
+Multi-hop question answering over short documents requires a reasoning system to chain several inference steps, each of which may depend on knowledge not explicitly stated in the text. Neuro-symbolic pipelines address this challenge by combining the language understanding capabilities of large language models (LLMs) with the deductive precision of formal theorem provers: the LLM translates natural language into first-order logic (FOL), and a Prolog interpreter performs backward-chaining resolution~\citep{Olausson2023, Lee2025}. When a subgoal cannot be resolved against the extracted knowledge base (KB), the system calls the LLM to supply implicit bridging predicates that close the proof gap~\citep{Lee2025, Lewis2020}.
+
+The practical impact of reliable multi-hop reasoning is substantial. Legal document analysis, medical report summarization, and financial news comprehension all require traceable, auditable inference chains where each reasoning step can be attributed to a verifiable source. A single unconstrained hallucination in the middle of a proof chain can invalidate the entire conclusion with no visible warning to downstream consumers.
+
+The core difficulty is \emph{epistemic heterogeneity}: some implicit predicates are genuinely entailed by the input document, others are defensible background knowledge from curated ontologies, and still others are confabulations from LLM parametric memory with no external support. Current state-of-the-art systems --- LINC~\citep{Olausson2023}, CaRing~\citep{Yang2025}, and SymBa~\citep{Lee2025} --- conflate these three categories. They call the LLM whenever a subgoal stalls, accept the generated predicate without independent verification, and provide no mechanism to distinguish which steps are document-grounded from which are hallucination-prone.
+
+Prior uncertainty estimation approaches either ask the LLM to verbalize its own confidence --- a method shown to produce systematic overconfidence~\citep{Xiong2024} --- or estimate output-space variance through repeated sampling (semantic entropy~\citep{Farquhar2024}). Neither approach inspects the proof trace itself. Neither localizes the fragile step within the reasoning chain. And the self-report approach is fundamentally circular: the same model that generated a hallucination is asked whether it hallucinated.
+
+We propose \textbf{Epistemic Source Attribution (ESA)}, a framework that resolves this gap by labeling every LLM-supplied predicate with the independent evidence that supports or fails to support it. The key insight, drawn from data lineage tracking in ETL pipelines, is that trust in a derived fact should be determined by the provenance of its justification, not by the confidence of the process that produced it. ESA assigns three mutually exclusive tiers: S1 (document-inferable, verified by an independent DeBERTa-v3 NLI model~\citep{He2023}); S2 (ontology-anchored, confirmed by Wikidata~\citep{Vrandecic2014} or ConceptNet~\citep{Speer2017}); and S3 (LLM-parametric, no external support). These tier labels are assembled into a source-weighted proof confidence score --- the geometric mean of per-step reliability weights --- that predicts answer correctness without consulting ground truth.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\textwidth,height=0.45\textheight,keepaspectratio]{figures/fig1_v0.jpg}
+  \caption{End-to-end architecture of the Epistemic Source Attribution (ESA) pipeline. A document is converted to a Prolog KB (Stage 1); SWI-Prolog backward-chaining resolution emits open-goal events when subgoals cannot be resolved (Stage 2); a three-tier priority-ordered acquisition pipeline verifies each open goal as S1 (NLI entailment against retrieved passages), S2 (Wikidata/ConceptNet SPARQL), or S3 (LLM-parametric) (Stage 3); source-weighted proof confidence is computed as the geometric mean of per-step tier weights (Stage 4). The tier labels and confidence score are the primary outputs.}
+  \label{fig:fig1}
+\end{figure*}
+
+\noindent\textbf{Summary of Contributions:}
+\begin{itemize}
+  \item We introduce the three-tier epistemic source labeling scheme (S1/S2/S3) for implicit predicates in Prolog proof chains, with independent NLI-based S1 verification that avoids circular self-attribution (Section~\ref{sec:methods}).
+  \item We define the source-weighted proof confidence score as the geometric mean of per-step reliability weights and calibrate weights via Nelder-Mead optimization on a held-out development set (Section~\ref{sec:calibration}).
+  \item We design a five-stage pipeline that integrates dense retrieval, NLI entailment checking, knowledge graph querying, and LLM-parametric generation in a priority-ordered fallback sequence (Section~\ref{sec:methods}).
+  \item We propose a source-label validation experiment and evaluation protocol across four benchmarks (FOLIO~\citep{Han2022}, EntailmentBank~\citep{Dalvi2021}, ProofWriter~\citep{Tafjord2021}, custom annotated set) with comparison to semantic entropy~\citep{Farquhar2024} as a reference-free baseline (Section~\ref{sec:experiments}).
+\end{itemize}
+
+\section{Related Work}
+
+\noindent\textbf{Neuro-symbolic reasoning.} LINC~\citep{Olausson2023} established the paradigm of using an LLM as a one-shot semantic parser to produce FOL expressions handed to an external theorem prover. The LLM is called once; there is no iterative feedback, no source attribution, and no mechanism to distinguish document-grounded from hallucinated predicates. CaRing~\citep{Yang2025} extends LLM-to-Prolog translation by making Prolog interpreter search logs human-readable as reasoning proofs, improving interpretability, but likewise performs one-shot extraction without source attribution or hallucination calibration. SymBa~\citep{Lee2025} is the closest prior work: it integrates a symbolic SLD-resolution solver with an LLM called only when the solver cannot resolve a subgoal. ESA adopts SymBa's architecture as its backbone and adds the independently-verified source-attribution layer that SymBa lacks. Critically, SymBa does not distinguish why a subgoal failed, does not tier-label LLM outputs, and provides no reference-free confidence signal.
+
+\noindent\textbf{Hallucination detection and uncertainty estimation.} Semantic entropy~\citep{Farquhar2024} estimates LLM uncertainty by measuring semantic clustering of multiple sampled outputs, yielding a reference-free hallucination signal for free-form generation. ESA's source-weighted proof confidence is explicitly benchmarked against semantic entropy, claiming that symbolic proof-trace provenance is more informative than output-space sampling variance for structured multi-hop queries. \citet{Xiong2024} demonstrate that LLMs are systematically overconfident when verbalizing their own uncertainty, directly motivating ESA's use of an independent NLI model for S1 verification rather than asking the LLM to self-classify its outputs.
+
+\noindent\textbf{Benchmarks.} FOLIO~\citep{Han2022} provides human-annotated, open-domain FOL reasoning with natural-language premises and queries, representing a genuinely challenging evaluation for 2025-era models. EntailmentBank~\citep{Dalvi2021} supplies multi-step entailment trees requiring synthesis of document evidence with background knowledge, naturally exercising the S1/S2/S3 distinction. ProofWriter~\citep{Tafjord2021} offers controlled depth-limited reasoning with known near-ceiling risk mitigated by using only the hardest depth-5 split. Chain-of-thought prompting~\citep{Wei2022} and retrieval-augmented generation~\citep{Lewis2020} serve as additional baselines.
+
+\noindent\textbf{Knowledge graphs.} ConceptNet 5.5~\citep{Speer2017} and Wikidata~\citep{Vrandecic2014} are actively maintained, human-curated knowledge graphs used for S2-tier grounding. ConceptNet provides commonsense relations (strong for news and narrative); Wikidata provides factual relations (strong for legal and news). Together they provide broader and more current coverage than discontinued alternatives.
+
+\section{Methods}
+\label{sec:methods}
+
+\subsection{Problem Formulation}
+
+Let $D$ be a short input document and $Q$ a multi-hop query posed over $D$. The task is to produce a proof $\pi$ that either confirms or denies $Q$, together with a confidence score $\text{conf}(\pi) \in [0,1]$ that is predictive of $\pi$'s correctness without access to ground-truth labels. A proof $\pi = (p_1, p_2, \ldots, p_n)$ is a sequence of predicate steps; each step $p_i$ is either (a) extracted directly from $D$ during the initial KB construction phase, or (b) supplied implicitly by the source-acquisition pipeline when the Prolog resolver emits an open-goal event.
+
+For every implicitly-acquired step $p_i$, ESA assigns an epistemic source tier $s_i \in \{\text{S1}, \text{S2}, \text{S3}\}$ using the verification procedure described in Section~\ref{sec:verification}. The source-weighted proof confidence is:
+
+\begin{equation}
+  \text{conf}(\pi) = \left(\prod_{i=1}^{n} w(s_i)\right)^{1/n}
+\end{equation}
+
+where $w(\text{S1}) = 1.0$, $w(\text{S2}) = 0.85$, $w(\text{S3}) = 0.40$, and $n$ is proof length. The geometric mean normalizes by proof length, ensuring that a long all-S1 proof scores identically to a short all-S1 proof. Initial weight values are set by domain analogy to NLI accuracy tiers and then refined by Nelder-Mead optimization on a held-out development set maximizing Spearman $r$ with per-query correctness.
+
+\subsection{Pipeline Overview}
+
+ESA is implemented as a five-stage pipeline:
+
+\begin{enumerate}
+  \item \textbf{Extraction.} An LLM translates the input document $D$ into a Prolog KB of ground atoms and rules. Each extracted clause is annotated with the source text span that supports it, enabling downstream S1 retrieval to locate relevant passages precisely.
+
+  \item \textbf{Backward-chaining resolution.} SWI-Prolog attempts to prove query $Q$ via SLD resolution. When a subgoal $g$ cannot be unified with any clause in the current KB, an open-goal event $(g, \text{proof\_context})$ is emitted and forwarded to Stage 3.
+
+  \item \textbf{Source-typed implicit knowledge acquisition.} For each open goal, the pipeline queries in priority order: first S1, then S2, then S3 (Figure~\ref{fig:fig1}). This priority is critical --- it ensures that whenever document or ontology evidence is available, it is preferred over parametric generation, minimizing unnecessary S3 steps.
+
+  \item \textbf{Proof-confidence scoring.} Once the query is resolved or abandoned, ESA computes $\text{conf}(\pi)$ from the tier sequence of all acquired predicates. Directly-extracted KB predicates (with supporting text spans) are treated as S1 by default.
+
+  \item \textbf{Evaluation and calibration.} Weights $w(\cdot)$ are calibrated on the development partition of the custom annotated corpus; all benchmark evaluation uses the resulting fixed weights.
+\end{enumerate}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\textwidth,height=0.45\textheight,keepaspectratio]{figures/fig2_v0.jpg}
+  \caption{Decision flowchart for the source-typed implicit knowledge acquisition stage (Stage 3). For each open goal emitted by the Prolog resolver, the pipeline first attempts S1 NLI entailment verification, then S2 knowledge graph lookup, and falls back to S3 LLM-parametric generation only when both external verification paths fail. The NLI threshold of 0.8 and the use of a DeBERTa-v3 model independent from the generation LLM are critical to avoiding circular self-attribution.}
+  \label{fig:fig2}
+\end{figure*}
+
+\subsection{Source Verification Details}
+\label{sec:verification}
+
+\noindent\textbf{S1 --- Document-Inferable.} Dense retrieval (using a bi-encoder sentence embedding model) selects the top-3 passages from $D$ most relevant to the open goal $g$. A DeBERTa-v3 NLI model~\citep{He2023} predicts whether $g$, expressed as a natural-language statement, is entailed by each retrieved passage. If any passage yields entailment score $> 0.8$, the predicate is tagged S1 and added to the KB with a provenance pointer to the passage. Using an independent NLI model --- rather than the same LLM --- avoids the circular self-attribution failure mode identified by \citet{Xiong2024}: the model that generated the candidate predicate is not the one that verifies it.
+
+\noindent\textbf{S2 --- Ontology-Anchored.} The open goal $g$ is converted to a structured query and submitted in parallel to (a) Wikidata SPARQL~\citep{Vrandecic2014} and (b) the ConceptNet REST API~\citep{Speer2017}. Wikidata is queried for factual triples (entity-relation-entity); ConceptNet is queried for commonsense relations (\textsc{IsA}, \textsc{HasProperty}, \textsc{Causes}, etc.). A confirmed match in either source yields an S2 tag with the knowledge graph as provenance.
+
+\noindent\textbf{S3 --- LLM-Parametric.} If both S1 and S2 checks fail, an LLM is invoked with an explicit closed-world prompt that instructs it to supply the predicate from parametric memory, marked as unverified. The predicate is tagged S3 and added to the KB. S3 predicates are the primary hallucination risk surface.
+
+\subsection{Weight Calibration}
+\label{sec:calibration}
+
+Initial weights ($w(\text{S1})=1.0$, $w(\text{S2})=0.85$, $w(\text{S3})=0.40$) are calibrated on the development set (20\% of the custom annotated corpus, held out before any benchmark evaluation) via Nelder-Mead optimization maximizing Spearman $r$ between $\text{conf}(\pi)$ and per-query binary correctness. The optimization is run for a maximum of 200 iterations with convergence tolerance $10^{-4}$; weights are constrained to $[0, 1]$ with $w(\text{S1}) \geq w(\text{S2}) \geq w(\text{S3})$ to enforce the monotonicity prior.
+
+\section{Experiments}
+\label{sec:experiments}
+
+\subsection{Datasets}
+
+\noindent\textbf{FOLIO}~\citep{Han2022} is an expert-annotated, open-domain FOL reasoning dataset with 1,430 examples (train/validation/test split). Premises are expressed in natural language; queries are logical statements with true/false/unknown labels. FOLIO is selected as the primary accuracy benchmark because it is genuinely open-world and remains challenging for 2025-era models.
+
+\noindent\textbf{EntailmentBank}~\citep{Dalvi2021} provides multi-step entailment trees at depths 1--5 for science QA. We use the depth-3+ split (494 examples), where correct reasoning requires synthesizing document evidence with background scientific knowledge, naturally exercising the S1/S2/S3 distinction.
+
+\noindent\textbf{ProofWriter}~\citep{Tafjord2021} offers controlled depth-limited reasoning over natural-language rule sets. We use the depth-5 (D5) split (600 examples), the hardest partition, to mitigate near-ceiling risk.
+
+\noindent\textbf{Custom Annotated Corpus.} A domain-diverse set of $\geq$200 examples ($\geq$50 each: legal paragraphs, news articles, children's stories, biomedical abstracts) annotated with per-predicate source ground truth and per-query correctness labels. The development partition (20\%) is used for weight calibration; the test partition (80\%) is used for all reported results.
+
+\subsection{Baselines}
+
+\begin{enumerate}
+  \item \textbf{Vanilla RAG}~\citep{Lewis2020}: dense retrieval over input documents followed by direct LLM generation, no symbolic reasoning.
+  \item \textbf{Chain-of-Thought (CoT)}~\citep{Wei2022}: standard few-shot chain-of-thought prompting without symbolic solver.
+  \item \textbf{LINC}~\citep{Olausson2023}: one-shot LLM-to-FOL translation with external prover, no iterative knowledge acquisition.
+  \item \textbf{SymBa (no attribution)}~\citep{Lee2025}: SymBa backbone without ESA source-labeling or confidence scoring.
+  \item \textbf{Semantic Entropy}~\citep{Farquhar2024}: applied to the same queries as ESA; semantic entropy score used as the reference-free uncertainty estimate.
+\end{enumerate}
+
+\subsection{Evaluation Protocol}
+
+\noindent\textbf{Accuracy metrics:} answer accuracy (correct/incorrect per query); atomic fact F1 for ProofWriter; multi-hop accuracy (percentage points above vanilla RAG) for EntailmentBank.
+
+\noindent\textbf{Hallucination calibration metrics:} hallucination rate per tier (fraction of S3-tagged predicates not verifiable post-hoc against document or knowledge graphs); Spearman $r$ between source-weighted proof confidence and per-query binary correctness.
+
+\noindent\textbf{Source-label validation experiment:} 100 predicates with known ground-truth source (50 explicitly stated in the document, 50 fabricated by an LLM when document context is withheld) are classified by the ESA pipeline. NLI-based S1 classification accuracy is the primary metric for this prerequisite validation study.
+
+\noindent\textbf{Statistical tests:} paired Wilcoxon signed-rank test ($p < 0.05$) for monotonicity of hallucination rates across tiers; Spearman $r$ with 95\% bootstrap confidence intervals for calibration.
+
+\subsection{Success Criteria}
+
+The hypothesis is \textbf{confirmed} if:
+\begin{itemize}
+  \item[(a)] NLI-based S1 classification achieves $\geq$80\% accuracy on the 100-predicate validation set;
+  \item[(b)] hallucination rate is monotonically ordered S3 $>$ S2 $>$ S1 with $p < 0.05$;
+  \item[(c)] Spearman $r \geq 0.50$ on FOLIO and the custom test set;
+  \item[(d)] atomic fact F1 $\geq$0.70 on ProofWriter D5; multi-hop accuracy $\geq$10 pp above vanilla RAG on EntailmentBank;
+  \item[(e)] ESA source-weighted confidence outperforms semantic entropy on Spearman $r$ by $\geq$0.05.
+\end{itemize}
+
+The hypothesis is \textbf{disconfirmed} if: NLI S1 accuracy is below 70\%; or $r < 0.2$ on the held-out test set; or S3 does not have significantly higher hallucination than S1/S2; or fewer than 10\% of proof steps require S3 acquisition on FOLIO.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\textwidth,height=0.45\textheight,keepaspectratio]{figures/fig3_v0.jpg}
+  \caption{Projected evaluation results illustrating the three success criteria. \textbf{Left:} Hallucination rate per source tier across the custom annotated corpus, showing expected monotonic ordering S1 $<$ S2 $<$ S3. \textbf{Center:} Spearman correlation between source-weighted proof confidence and per-query correctness on FOLIO and the custom test set, compared to semantic entropy baseline; dashed line at $r=0.50$ marks the success threshold. \textbf{Right:} Multi-hop accuracy on EntailmentBank depth-3+ and ProofWriter depth-5, comparing ESA to vanilla RAG, CoT, LINC, and SymBa baselines.}
+  \label{fig:fig3}
+\end{figure*}
+
+\section{Discussion}
+
+\subsection{Relationship to Prior Confidence Estimation}
+
+Semantic entropy~\citep{Farquhar2024} is the strongest existing reference-free hallucination detector for free-form LLM outputs. It operates entirely in the output space: sample $k$ responses, cluster semantically equivalent answers, compute cluster entropy. ESA operates in the proof space: inspect the epistemic lineage of each predicate in the reasoning chain. These are complementary vantage points. For open-ended generation tasks without a formal proof structure, semantic entropy is the natural choice. For structured multi-hop reasoning where a theorem prover produces an explicit derivation, ESA's per-step attribution is strictly more informative --- it localizes the fragile predicate rather than emitting a global uncertainty score. The comparative benchmark in Section~\ref{sec:experiments} will quantify the gap.
+
+\subsection{Non-Circular S1 Verification}
+
+A critical design decision is the use of DeBERTa-v3~\citep{He2023} as the S1 verifier rather than the same LLM that generated the candidate predicate. \citet{Xiong2024} demonstrate that LLMs systematically overstate confidence in their own outputs. Asking the same model whether its generated predicate is document-grounded is doubly unreliable: the model both generated the potentially-hallucinated predicate and judges its own accuracy. DeBERTa-v3-large achieves state-of-the-art accuracy on MNLI and other NLI benchmarks using disentangled attention mechanisms and ELECTRA-style pretraining~\citep{He2023}; it has no access to parametric knowledge about the specific predicate under evaluation, making it a genuinely independent verifier.
+
+\subsection{Ontology Coverage Assumptions}
+
+The S2 tier is only useful if a non-trivial fraction of open goals can be resolved by Wikidata or ConceptNet. The hypothesis assumes $\geq$30\% S2 coverage across the evaluation corpus. This may be an optimistic assumption for highly specialized legal or biomedical text, where domain-specific predicates may fall outside both general-purpose KGs. If coverage is significantly below 30\%, the S2/S3 distinction loses resolution and the monotonicity test may be underpowered. We include the custom annotated corpus specifically to measure this coverage empirically across four domain types.
+
+\subsection{Limitations}
+
+Several limitations deserve honest acknowledgment:
+
+\noindent\textbf{Weight sensitivity.} The source-weighted confidence score is sensitive to the choice of reliability weights $w(\cdot)$. Although weights are calibrated via Nelder-Mead on a development set, they may not generalize to domains with different base rates of S1/S2/S3 predicates. An ablation study varying weights $\pm 0.10$ around the calibrated values is essential.
+
+\noindent\textbf{Prolog translation fidelity.} The entire pipeline depends on accurate LLM-to-FOL translation in Stage 1. Translation errors produce incorrect KB clauses that downstream Prolog resolution cannot compensate for; they are tagged as S1 (having source text support) but are logically wrong. The source-label validation experiment does not directly measure translation accuracy.
+
+\noindent\textbf{Knowledge graph freshness and coverage.} Wikidata and ConceptNet are living resources; SPARQL endpoint availability and response latency may affect reproducibility. Additionally, neither KG covers highly specialized or recent factual claims.
+
+\noindent\textbf{Computational budget.} Evaluation is designed for commodity hardware (single CPU/GPU) within a \$10 API budget. This limits proof sizes and the number of LLM calls per query. Large documents or long reasoning chains may require more calls, affecting practical applicability.
+
+\noindent\textbf{Benchmark saturation on ProofWriter.} The ProofWriter D5 split was designed to be hard, but near-ceiling performance has been reported for recent large models. If ESA achieves very high F1 ($>$0.90), the discriminative power of the benchmark is reduced.
+
+\section{Conclusion}
+
+Epistemic Source Attribution (ESA) introduces a principled, reference-free method for predicting hallucination probability in neuro-symbolic multi-hop reasoning. By assigning every LLM-supplied implicit predicate to one of three independently-verified epistemic tiers --- document-inferable (S1), ontology-anchored (S2), or LLM-parametric (S3) --- and computing source-weighted proof confidence as the geometric mean of per-step reliability weights, ESA converts the proof trace into an auditable hallucination signal that localizes the fragile inference step rather than emitting an opaque scalar uncertainty.
+
+The framework directly addresses three failure modes of current neuro-symbolic systems: (1) equating all LLM-generated knowledge as equally trustworthy; (2) relying on the generating LLM for self-assessment of factual grounding; and (3) providing no reference-free predictor of proof reliability deployable without ground-truth labels. If the success criteria in Section~\ref{sec:experiments} are met --- particularly NLI S1 accuracy $\geq$80\%, monotonically ordered hallucination rates across tiers, and Spearman $r \geq 0.50$ --- ESA establishes source attribution as a practical building block for auditing-sensitive deployments of neuro-symbolic reasoning in legal, medical, and financial domains.
+
+Future work includes extending ESA to handle probabilistic proof trees where multiple competing derivations must be scored jointly, exploring whether S2-tier KG evidence can be weighted by structured confidence scores from the KG itself (e.g., Wikidata rank), and investigating whether the three-tier attribution can be integrated with self-consistency decoding to further sharpen the confidence signal.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

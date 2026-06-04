@@ -1,0 +1,90 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\citation{Olausson2023,Lee2025}
+\citation{Lee2025,Lewis2020}
+\citation{Olausson2023}
+\citation{Yang2025}
+\citation{Lee2025}
+\@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{1}{section.1}\protected@file@percent }
+\citation{Xiong2024}
+\citation{Farquhar2024}
+\citation{He2023}
+\citation{Vrandecic2014}
+\citation{Speer2017}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces End-to-end architecture of the Epistemic Source Attribution (ESA) pipeline. A document is converted to a Prolog KB (Stage 1); SWI-Prolog backward-chaining resolution emits open-goal events when subgoals cannot be resolved (Stage 2); a three-tier priority-ordered acquisition pipeline verifies each open goal as S1 (NLI entailment against retrieved passages), S2 (Wikidata/ConceptNet SPARQL), or S3 (LLM-parametric) (Stage 3); source-weighted proof confidence is computed as the geometric mean of per-step tier weights (Stage 4). The tier labels and confidence score are the primary outputs.}}{2}{figure.1}\protected@file@percent }
+\newlabel{fig:fig1}{{1}{2}{End-to-end architecture of the Epistemic Source Attribution (ESA) pipeline. A document is converted to a Prolog KB (Stage 1); SWI-Prolog backward-chaining resolution emits open-goal events when subgoals cannot be resolved (Stage 2); a three-tier priority-ordered acquisition pipeline verifies each open goal as S1 (NLI entailment against retrieved passages), S2 (Wikidata/ConceptNet SPARQL), or S3 (LLM-parametric) (Stage 3); source-weighted proof confidence is computed as the geometric mean of per-step tier weights (Stage 4). The tier labels and confidence score are the primary outputs}{figure.1}{}}
+\citation{Han2022}
+\citation{Dalvi2021}
+\citation{Tafjord2021}
+\citation{Farquhar2024}
+\citation{Olausson2023}
+\citation{Yang2025}
+\citation{Lee2025}
+\citation{Farquhar2024}
+\citation{Xiong2024}
+\citation{Han2022}
+\citation{Dalvi2021}
+\citation{Tafjord2021}
+\citation{Wei2022}
+\citation{Lewis2020}
+\citation{Speer2017}
+\citation{Vrandecic2014}
+\@writefile{toc}{\contentsline {section}{\numberline {2}Related Work}{3}{section.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {3}Methods}{3}{section.3}\protected@file@percent }
+\newlabel{sec:methods}{{3}{3}{Methods}{section.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Problem Formulation}{3}{subsection.3.1}\protected@file@percent }
+\citation{He2023}
+\citation{Xiong2024}
+\citation{Vrandecic2014}
+\citation{Speer2017}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Pipeline Overview}{4}{subsection.3.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}Source Verification Details}{4}{subsection.3.3}\protected@file@percent }
+\newlabel{sec:verification}{{3.3}{4}{Source Verification Details}{subsection.3.3}{}}
+\citation{Han2022}
+\citation{Dalvi2021}
+\citation{Tafjord2021}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Decision flowchart for the source-typed implicit knowledge acquisition stage (Stage 3). For each open goal emitted by the Prolog resolver, the pipeline first attempts S1 NLI entailment verification, then S2 knowledge graph lookup, and falls back to S3 LLM-parametric generation only when both external verification paths fail. The NLI threshold of 0.8 and the use of a DeBERTa-v3 model independent from the generation LLM are critical to avoiding circular self-attribution.}}{5}{figure.2}\protected@file@percent }
+\newlabel{fig:fig2}{{2}{5}{Decision flowchart for the source-typed implicit knowledge acquisition stage (Stage 3). For each open goal emitted by the Prolog resolver, the pipeline first attempts S1 NLI entailment verification, then S2 knowledge graph lookup, and falls back to S3 LLM-parametric generation only when both external verification paths fail. The NLI threshold of 0.8 and the use of a DeBERTa-v3 model independent from the generation LLM are critical to avoiding circular self-attribution}{figure.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.4}Weight Calibration}{5}{subsection.3.4}\protected@file@percent }
+\newlabel{sec:calibration}{{3.4}{5}{Weight Calibration}{subsection.3.4}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {4}Experiments}{5}{section.4}\protected@file@percent }
+\newlabel{sec:experiments}{{4}{5}{Experiments}{section.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}Datasets}{5}{subsection.4.1}\protected@file@percent }
+\citation{Lewis2020}
+\citation{Wei2022}
+\citation{Olausson2023}
+\citation{Lee2025}
+\citation{Farquhar2024}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}Baselines}{6}{subsection.4.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}Evaluation Protocol}{6}{subsection.4.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.4}Success Criteria}{6}{subsection.4.4}\protected@file@percent }
+\citation{Farquhar2024}
+\citation{He2023}
+\citation{Xiong2024}
+\citation{He2023}
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces Projected evaluation results illustrating the three success criteria. \textbf  {Left:} Hallucination rate per source tier across the custom annotated corpus, showing expected monotonic ordering S1 $<$ S2 $<$ S3. \textbf  {Center:} Spearman correlation between source-weighted proof confidence and per-query correctness on FOLIO and the custom test set, compared to semantic entropy baseline; dashed line at $r=0.50$ marks the success threshold. \textbf  {Right:} Multi-hop accuracy on EntailmentBank depth-3+ and ProofWriter depth-5, comparing ESA to vanilla RAG, CoT, LINC, and SymBa baselines.}}{7}{figure.3}\protected@file@percent }
+\newlabel{fig:fig3}{{3}{7}{Projected evaluation results illustrating the three success criteria. \textbf {Left:} Hallucination rate per source tier across the custom annotated corpus, showing expected monotonic ordering S1 $<$ S2 $<$ S3. \textbf {Center:} Spearman correlation between source-weighted proof confidence and per-query correctness on FOLIO and the custom test set, compared to semantic entropy baseline; dashed line at $r=0.50$ marks the success threshold. \textbf {Right:} Multi-hop accuracy on EntailmentBank depth-3+ and ProofWriter depth-5, comparing ESA to vanilla RAG, CoT, LINC, and SymBa baselines}{figure.3}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {5}Discussion}{7}{section.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}Relationship to Prior Confidence Estimation}{7}{subsection.5.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.2}Non-Circular S1 Verification}{7}{subsection.5.2}\protected@file@percent }
+\bibstyle{plainnat}
+\bibdata{references}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3}Ontology Coverage Assumptions}{8}{subsection.5.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.4}Limitations}{8}{subsection.5.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {6}Conclusion}{8}{section.6}\protected@file@percent }
+\bibcite{Dalvi2021}{{1}{2021}{{Dalvi et~al.}}{{Dalvi, Jansen, Tafjord, Xie, Smith, Pipatanangkura, and Clark}}}
+\bibcite{Farquhar2024}{{2}{2024}{{Farquhar et~al.}}{{Farquhar, Kossen, Kuhn, and Gal}}}
+\bibcite{Han2022}{{3}{2022}{{Han et~al.}}{{Han, Schoelkopf, Zhao, Qi, Riddell, Benson, Sun, Zubova, Qiao, Burtell, Peng, Fan, Liu, Wong, Sailor, Ni, Nan, Kasai, Yu, Zhang, Joty, Fabbri, Kryscinski, Lin, Xiong, and Radev}}}
+\bibcite{He2023}{{4}{2023}{{He et~al.}}{{He, Gao, and Chen}}}
+\bibcite{Lee2025}{{5}{2025}{{Lee and Hwang}}{{}}}
+\bibcite{Lewis2020}{{6}{2020}{{Lewis et~al.}}{{Lewis, Perez, Piktus, Petroni, Karpukhin, Goyal, K\"{u}ttler, Lewis, tau Yih, Rockt\"{a}schel, Riedel, and Kiela}}}
+\bibcite{Olausson2023}{{7}{2023}{{Olausson et~al.}}{{Olausson, Gu, Lipkin, Zhang, Solar-Lezama, Tenenbaum, and Levy}}}
+\bibcite{Speer2017}{{8}{2017}{{Speer et~al.}}{{Speer, Chin, and Havasi}}}
+\bibcite{Tafjord2021}{{9}{2021}{{Tafjord et~al.}}{{Tafjord, Dalvi, and Clark}}}
+\bibcite{Vrandecic2014}{{10}{2014}{{Vrande\v {c}i\'{c} and Kr\"{o}tzsch}}{{}}}
+\bibcite{Wei2022}{{11}{2022}{{Wei et~al.}}{{Wei, Wang, Schuurmans, Bosma, Chi, Le, and Zhou}}}
+\bibcite{Xiong2024}{{12}{2024}{{Xiong et~al.}}{{Xiong, Hu, Lu, Li, Fu, He, and Hooi}}}
+\bibcite{Yang2025}{{13}{2025}{{Yang et~al.}}{{Yang, Li, Cui, Bing, and Lam}}}
+\gdef \@abspage@last{10}
